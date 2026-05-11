@@ -14,7 +14,7 @@ import random
 from agent_ppo.feature.definition import (
     sample_process,
     build_frame,
-    FrameCollector,
+    FedExingFrameCollector,
     NONE_ACTION,
     lineup_iterator_roundrobin_camp_heroes,
 )
@@ -23,55 +23,10 @@ from tools.env_conf_manager import EnvConfManager
 from tools.model_pool_utils import get_valid_model_pool
 from tools.metrics_utils import get_training_metrics
 from common_python.utils.workflow_disaster_recovery import handle_disaster_recovery
-from agent_ppo.utils.frame_dump import FrameDumper
+from agent_ppo.utils.frame_dump import FedExingFrameDumper
 
 
-def workflow(envs, agents, logger=None, monitor=None, *args, **kwargs):
-    # Whether the agent is training, corresponding to do_predicts
-    # 智能体是否进行训练
-    do_learns = [True, True]
-    last_save_model_time = time.time()
-
-    # Create environment configuration manager instance
-    # 创建对局配置管理器实例
-    env_conf_manager = EnvConfManager(
-        config_path="agent_ppo/conf/train_env_conf.toml",
-        logger=logger,
-    )
-
-    # Lineup iterator (112:Luban, 133:DiRenjie)
-    # 阵容迭代器 (112:鲁班， 133:狄仁杰)
-    lineup_iterator = lineup_iterator_roundrobin_camp_heroes([112, 133])
-
-    # Create EpisodeRunner instance
-    # 创建 EpisodeRunner 实例
-    episode_runner = EpisodeRunner(
-        env=envs[0],
-        agents=agents,
-        logger=logger,
-        monitor=monitor,
-        env_conf_manager=env_conf_manager,
-        lineup_iterator=lineup_iterator,
-    )
-
-    while True:
-        # Run episodes and collect data
-        # 运行对局并收集数据
-        for g_data in episode_runner.run_episodes():
-            for index, (d_learn, agent) in enumerate(zip(do_learns, agents)):
-                if d_learn and len(g_data[index]) > 0:
-                    # The learner trains in a while true loop, here learn actually sends samples
-                    # learner 采用 while true 训练，此处 learn 实际为发送样本
-                    agent.send_sample_data(g_data[index])
-            g_data.clear()
-
-            now = time.time()
-            if now - last_save_model_time > GameConfig.MODEL_SAVE_INTERVAL:
-                agents[0].save_model()
-                last_save_model_time = now
-
-
-class EpisodeRunner:
+class FedExingEpisodeRunner:
     def __init__(self, env, agents, logger, monitor, env_conf_manager, lineup_iterator):
         self.env = env
         self.agents = agents
@@ -82,17 +37,9 @@ class EpisodeRunner:
         self.agent_num = len(agents)
         self.episode_cnt = 0
         self.last_report_monitor_time = 0
-        self.frame_dumper = FrameDumper(logger)
+        self.frame_dumper = FedExingFrameDumper(logger)
 
-    def _init_episode_reward_stats(self):
-        stats = {"reward": [0.0] * self.agent_num}
-        for head_name in GameConfig.REWARD_HEAD_GROUPS:
-            stats[head_name] = [0.0] * self.agent_num
-        for group_name in GameConfig.REWARD_MONITOR_GROUPS:
-            stats[group_name] = [0.0] * self.agent_num
-        return stats
-
-    def _accumulate_reward_stats(self, stats, agent_idx, reward):
+    def _fedexing_accumulate_reward_stats(self, stats, agent_idx, reward):
         stats["reward"][agent_idx] += reward.get("reward_sum", 0.0)
         for head_name, reward_names in GameConfig.REWARD_HEAD_GROUPS.items():
             stats[head_name][agent_idx] += sum(
@@ -101,11 +48,11 @@ class EpisodeRunner:
         for group_name, head_names in GameConfig.REWARD_MONITOR_GROUPS.items():
             stats[group_name][agent_idx] = sum(stats[head_name][agent_idx] for head_name in head_names)
 
-    def _build_reward_monitor_data(self, stats, monitor_side):
+    def _fedexing_build_reward_monitor_data(self, stats, monitor_side):
         metric_names = ("reward", *GameConfig.REWARD_MONITOR_GROUPS.keys())
         return {metric_name: round(stats[metric_name][monitor_side], 2) for metric_name in metric_names}
 
-    def _call_init_config(self, usr_conf):
+    def _fedexing_call_init_config(self, usr_conf):
         """Call init_config on both agents to get summoner skill selections,
         then inject the results into usr_conf.
         调用双方 agent 的 init_config 获取召唤师技能选择，并注入 usr_conf。
@@ -141,158 +88,13 @@ class EpisodeRunner:
                 f"Agent[{agent_idx}] init_config: camp={camp_key}, select_skills={select_skills}"
             )
 
-    def run_episodes(self):
-        # Single environment process
-        # 单局流程
-        while True:
-            # Retrieving training metrics
-            # 获取训练中的指标
-            training_metrics = get_training_metrics()
-            if training_metrics:
-                for key, value in training_metrics.items():
-                    if key == "env":
-                        for env_key, env_value in value.items():
-                            self.logger.info(f"training_metrics {key} {env_key} is {env_value}")
-                    else:
-                        self.logger.info(f"training_metrics {key} is {value}")
-
-            # Update environment configuration
-            # Can use a list of length 2 to pass in the lineup id of the current game
-            # 更新对局配置, 可以用长度为2的列表传入当前对局的阵容id
-            lineup = next(self.lineup_iterator)
-            usr_conf, is_eval, monitor_side = self.env_conf_manager.update_config(lineup)
-
-            if is_eval:
-                eval_opponents = usr_conf["episode"].get(
-                    "eval_opponent_types",
-                    [usr_conf["episode"].get("eval_opponent_type", "common_ai")],
-                )
-                opponent_agent = random.choice(eval_opponents)
-                usr_conf["episode"]["eval_opponent_type"] = opponent_agent
-                usr_conf["episode"]["opponent_agent"] = opponent_agent
-                self.logger.info(f"eval opponent selected: {opponent_agent}")
-
-            # Call init_config on agents to get summoner skill selections
-            # 调用 agent 的 init_config 获取召唤师技能选择，注入 usr_conf
-            self._call_init_config(usr_conf)
-
-            # Start a new environment
-            # 启动新对局，返回初始环境状态
-
-            env_obs = self.env.reset(usr_conf=usr_conf)
-            # Disaster recovery
-            # 容灾
-            if handle_disaster_recovery(env_obs, self.logger):
-                break
-            self.frame_dumper.dump("reset", self.episode_cnt + 1, env_obs=env_obs)
-
-            observation = env_obs["observation"]
-            extra_info = env_obs["extra_info"]
-
-            # Reset agents
-            # 重置智能体
-            self.reset_agents(observation)
-
-            # Reset environment frame collector
-            # 重置环境帧收集器
-            frame_collector = FrameCollector(self.agent_num)
-
-            # Game variables
-            # 对局变量
-            self.episode_cnt += 1
-            frame_no = 0
-            reward_stats = self._init_episode_reward_stats()
-            is_train_test = os.environ.get("is_train_test", "False").lower() == "true"
-            self.logger.info(f"Episode {self.episode_cnt} start, usr_conf is {usr_conf}")
-
-            # Reward initialization
-            # 回报初始化
-            for i, (do_sample, agent) in enumerate(zip(self.do_samples, self.agents)):
-                if do_sample:
-                    reward = agent.reward_manager.result(observation[str(i)]["frame_state"])
-                    observation[str(i)]["reward"] = reward
-                    self._accumulate_reward_stats(reward_stats, i, reward)
-
-            while True:
-                # Initialize the default actions. If the agent does not make a decision, env.step uses the default action.
-                # 初始化默认的actions，如果智能体不进行决策，则env.step使用默认action
-                actions = [NONE_ACTION] * self.agent_num
-
-                for index, (do_predict, do_sample, agent) in enumerate(
-                    zip(self.do_predicts, self.do_samples, self.agents)
-                ):
-                    if do_predict:
-                        if not is_eval:
-                            actions[index] = agent.predict(observation[str(index)])
-                        else:
-                            actions[index] = agent.exploit(observation[str(index)])
-
-                        # Only sample when do_sample=True and is_eval=False
-                        # 评估对局数据不采样，不是训练中最新模型产生的数据不采样
-                        if not is_eval and do_sample:
-                            frame = build_frame(agent, observation[str(index)])
-                            frame_collector.save_frame(frame, agent_id=index)
-
-                # Step forward
-                # 推进环境到下一帧，得到新的状态
-                env_reward, env_obs = self.env.step(actions)
-                # Disaster recovery
-                # 容灾
-                if handle_disaster_recovery(env_obs, self.logger):
-                    break
-                self.frame_dumper.dump(
-                    "step",
-                    self.episode_cnt,
-                    env_obs=env_obs,
-                    actions=actions,
-                    env_reward=env_reward,
-                )
-
-                frame_no = env_obs["frame_no"]
-                observation = env_obs["observation"]
-                extra_info = env_obs["extra_info"]
-                terminated = env_obs["terminated"]
-                truncated = env_obs["truncated"]
-
-                # Reward generation
-                # 计算回报，作为当前环境状态observation的一部分
-                for i, (do_sample, agent) in enumerate(zip(self.do_samples, self.agents)):
-                    if do_sample:
-                        reward = agent.reward_manager.result(observation[str(i)]["frame_state"])
-                        observation[str(i)]["reward"] = reward
-                        self._accumulate_reward_stats(reward_stats, i, reward)
-
-                # Normal end or timeout exit, run train_test will exit early
-                # 正常结束或超时退出，运行train_test时会提前退出
-                is_gameover = terminated or truncated or (is_train_test and frame_no >= 1000) or self.frame_dumper.should_stop()
-                if is_gameover:
-                    self.logger.info(
-                        f"episode_{self.episode_cnt} terminated in fno_{frame_no}, truncated:{truncated}, eval:{is_eval}, reward_sum:{reward_stats['reward'][monitor_side]}"
-                    )
-                    # Reward for saving the last state of the environment
-                    # 保存环境最后状态的reward
-                    for i, (do_sample, agent) in enumerate(zip(self.do_samples, self.agents)):
-                        if not is_eval and do_sample:
-                            frame_collector.save_last_frame(
-                                agent_id=i,
-                                reward=observation[str(i)]["reward"],
-                            )
-
-                    now = time.time()
-                    if now - self.last_report_monitor_time >= 60:
-                        monitor_data = {"episode_cnt": self.episode_cnt}
-                        if self.monitor:
-                            if is_eval:
-                                monitor_data.update(self._build_reward_monitor_data(reward_stats, monitor_side))
-                            self.monitor.put_data({os.getpid(): monitor_data})
-                            self.last_report_monitor_time = now
-
-                    # Sample process
-                    # 进行样本处理，准备训练
-                    if len(frame_collector) > 0 and not is_eval:
-                        list_agents_samples = sample_process(frame_collector)
-                        yield list_agents_samples
-                    break
+    def _fedexing_init_episode_reward_stats(self):
+        stats = {"reward": [0.0] * self.agent_num}
+        for head_name in GameConfig.REWARD_HEAD_GROUPS:
+            stats[head_name] = [0.0] * self.agent_num
+        for group_name in GameConfig.REWARD_MONITOR_GROUPS:
+            stats[group_name] = [0.0] * self.agent_num
+        return stats
 
     def reset_agents(self, observation):
         opponent_agent = self.env_conf_manager.get_opponent_agent()
@@ -343,3 +145,201 @@ class EpisodeRunner:
             # Reset agent
             # 重置agent
             agent.reset(observation[str(i)])
+
+    def run_episodes(self):
+        # Single environment process
+        # 单局流程
+        while True:
+            # Retrieving training metrics
+            # 获取训练中的指标
+            training_metrics = get_training_metrics()
+            if training_metrics:
+                for key, value in training_metrics.items():
+                    if key == "env":
+                        for env_key, env_value in value.items():
+                            self.logger.info(f"training_metrics {key} {env_key} is {env_value}")
+                    else:
+                        self.logger.info(f"training_metrics {key} is {value}")
+
+            # Update environment configuration
+            # Can use a list of length 2 to pass in the lineup id of the current game
+            # 更新对局配置, 可以用长度为2的列表传入当前对局的阵容id
+            lineup = next(self.lineup_iterator)
+            usr_conf, is_eval, monitor_side = self.env_conf_manager.update_config(lineup)
+
+            if is_eval:
+                eval_opponents = usr_conf["episode"].get(
+                    "eval_opponent_types",
+                    [usr_conf["episode"].get("eval_opponent_type", "common_ai")],
+                )
+                opponent_agent = random.choice(eval_opponents)
+                usr_conf["episode"]["eval_opponent_type"] = opponent_agent
+                usr_conf["episode"]["opponent_agent"] = opponent_agent
+                self.logger.info(f"eval opponent selected: {opponent_agent}")
+
+            # Call init_config on agents to get summoner skill selections
+            # 调用 agent 的 init_config 获取召唤师技能选择，注入 usr_conf
+            self._fedexing_call_init_config(usr_conf)
+
+            # Start a new environment
+            # 启动新对局，返回初始环境状态
+
+            env_obs = self.env.reset(usr_conf=usr_conf)
+            # Disaster recovery
+            # 容灾
+            if handle_disaster_recovery(env_obs, self.logger):
+                break
+            self.frame_dumper.dump("reset", self.episode_cnt + 1, env_obs=env_obs)
+
+            observation = env_obs["observation"]
+            extra_info = env_obs["extra_info"]
+
+            # Reset agents
+            # 重置智能体
+            self.reset_agents(observation)
+
+            # Reset environment frame collector
+            # 重置环境帧收集器
+            frame_collector = FedExingFrameCollector(self.agent_num)
+
+            # Game variables
+            # 对局变量
+            self.episode_cnt += 1
+            frame_no = 0
+            reward_stats = self._fedexing_init_episode_reward_stats()
+            is_train_test = os.environ.get("is_train_test", "False").lower() == "true"
+            self.logger.info(f"Episode {self.episode_cnt} start, usr_conf is {usr_conf}")
+
+            # Reward initialization
+            # 回报初始化
+            for i, (do_sample, agent) in enumerate(zip(self.do_samples, self.agents)):
+                if do_sample:
+                    reward = agent.reward_manager.result(observation[str(i)]["frame_state"])
+                    observation[str(i)]["reward"] = reward
+                    self._fedexing_accumulate_reward_stats(reward_stats, i, reward)
+
+            while True:
+                # Initialize the default actions. If the agent does not make a decision, env.step uses the default action.
+                # 初始化默认的actions，如果智能体不进行决策，则env.step使用默认action
+                actions = [NONE_ACTION] * self.agent_num
+
+                for index, (do_predict, do_sample, agent) in enumerate(
+                    zip(self.do_predicts, self.do_samples, self.agents)
+                ):
+                    if do_predict:
+                        if not is_eval:
+                            actions[index] = agent.predict(observation[str(index)])
+                        else:
+                            actions[index] = agent.exploit(observation[str(index)])
+
+                        # Only sample when do_sample=True and is_eval=False
+                        # 评估对局数据不采样，不是训练中最新模型产生的数据不采样
+                        if not is_eval and do_sample:
+                            frame = build_frame(agent, observation[str(index)])
+                            frame_collector.save_frame(frame, agent_id=index)
+
+                # Step forward
+                # 推进环境到下一帧，得到新的状态
+                env_reward, env_obs = self.env.step(actions)
+                # Disaster recovery
+                # 容灾
+                if handle_disaster_recovery(env_obs, self.logger):
+                    break
+                self.frame_dumper.dump(
+                    "step",
+                    self.episode_cnt,
+                    env_obs=env_obs,
+                    actions=actions,
+                    env_reward=env_reward,
+                )
+
+                frame_no = env_obs["frame_no"]
+                observation = env_obs["observation"]
+                extra_info = env_obs["extra_info"]
+                terminated = env_obs["terminated"]
+                truncated = env_obs["truncated"]
+
+                # Reward generation
+                # 计算回报，作为当前环境状态observation的一部分
+                for i, (do_sample, agent) in enumerate(zip(self.do_samples, self.agents)):
+                    if do_sample:
+                        reward = agent.reward_manager.result(observation[str(i)]["frame_state"])
+                        observation[str(i)]["reward"] = reward
+                        self._fedexing_accumulate_reward_stats(reward_stats, i, reward)
+
+                # Normal end or timeout exit, run train_test will exit early
+                # 正常结束或超时退出，运行train_test时会提前退出
+                is_gameover = terminated or truncated or (is_train_test and frame_no >= 1000) or self.frame_dumper.should_stop()
+                if is_gameover:
+                    self.logger.info(
+                        f"episode_{self.episode_cnt} terminated in fno_{frame_no}, truncated:{truncated}, eval:{is_eval}, reward_sum:{reward_stats['reward'][monitor_side]}"
+                    )
+                    # Reward for saving the last state of the environment
+                    # 保存环境最后状态的reward
+                    for i, (do_sample, agent) in enumerate(zip(self.do_samples, self.agents)):
+                        if not is_eval and do_sample:
+                            frame_collector.save_last_frame(
+                                agent_id=i,
+                                reward=observation[str(i)]["reward"],
+                            )
+
+                    now = time.time()
+                    if now - self.last_report_monitor_time >= 60:
+                        monitor_data = {"episode_cnt": self.episode_cnt}
+                        if self.monitor:
+                            if is_eval:
+                                monitor_data.update(self._fedexing_build_reward_monitor_data(reward_stats, monitor_side))
+                            self.monitor.put_data({os.getpid(): monitor_data})
+                            self.last_report_monitor_time = now
+
+                    # Sample process
+                    # 进行样本处理，准备训练
+                    if len(frame_collector) > 0 and not is_eval:
+                        list_agents_samples = sample_process(frame_collector)
+                        yield list_agents_samples
+                    break
+
+
+def workflow(envs, agents, logger=None, monitor=None, *args, **kwargs):
+    # Whether the agent is training, corresponding to do_predicts
+    # 智能体是否进行训练
+    do_learns = [True, True]
+    last_save_model_time = time.time()
+
+    # Create environment configuration manager instance
+    # 创建对局配置管理器实例
+    env_conf_manager = EnvConfManager(
+        config_path="agent_ppo/conf/train_env_conf.toml",
+        logger=logger,
+    )
+
+    # Lineup iterator (112:Luban, 133:DiRenjie)
+    # 阵容迭代器 (112:鲁班， 133:狄仁杰)
+    lineup_iterator = lineup_iterator_roundrobin_camp_heroes([112, 133])
+
+    # Create FedExingEpisodeRunner instance
+    # 创建 FedExingEpisodeRunner 实例
+    episode_runner = FedExingEpisodeRunner(
+        env=envs[0],
+        agents=agents,
+        logger=logger,
+        monitor=monitor,
+        env_conf_manager=env_conf_manager,
+        lineup_iterator=lineup_iterator,
+    )
+
+    while True:
+        # Run episodes and collect data
+        # 运行对局并收集数据
+        for g_data in episode_runner.run_episodes():
+            for index, (d_learn, agent) in enumerate(zip(do_learns, agents)):
+                if d_learn and len(g_data[index]) > 0:
+                    # The learner trains in a while true loop, here learn actually sends samples
+                    # learner 采用 while true 训练，此处 learn 实际为发送样本
+                    agent.send_sample_data(g_data[index])
+            g_data.clear()
+
+            now = time.time()
+            if now - last_save_model_time > GameConfig.MODEL_SAVE_INTERVAL:
+                agents[0].save_model()
+                last_save_model_time = now

@@ -16,15 +16,15 @@ def dfs_iter_apply_fn(struct, fn, only_dict=False, input_key=False, passby=None,
         for k, v in struct.items():
             if input_key and not only_leaf:
                 fn(v, k, passby)
-            _recurse(v, fn, only_dict, input_key, passby, only_leaf, key=k)
+            _fedexing_recurse(v, fn, only_dict, input_key, passby, only_leaf, key=k)
     elif isinstance(struct, list):
         if not only_leaf:
             fn(struct, None, passby)
         for item in struct:
-            _recurse(item, fn, only_dict, input_key, passby, only_leaf, key=None)
+            _fedexing_recurse(item, fn, only_dict, input_key, passby, only_leaf, key=None)
 
 
-def _recurse(item, fn, only_dict, input_key, passby, only_leaf, key=None):
+def _fedexing_recurse(item, fn, only_dict, input_key, passby, only_leaf, key=None):
     if only_dict and not isinstance(item, dict):
         return
     if isinstance(item, dict):
@@ -35,12 +35,12 @@ def _recurse(item, fn, only_dict, input_key, passby, only_leaf, key=None):
                     fn(v, k, passby)
                 else:
                     pass
-            _recurse(v, fn, only_dict, input_key, passby, only_leaf, key=k)
+            _fedexing_recurse(v, fn, only_dict, input_key, passby, only_leaf, key=k)
             if input_key and not only_leaf:
                 fn(v, k, passby)
     elif isinstance(item, list):
         for elem in item:
-            _recurse(elem, fn, only_dict, input_key, passby, only_leaf, key=None)
+            _fedexing_recurse(elem, fn, only_dict, input_key, passby, only_leaf, key=None)
     else:
         if only_leaf:
             fn(item, key, passby)

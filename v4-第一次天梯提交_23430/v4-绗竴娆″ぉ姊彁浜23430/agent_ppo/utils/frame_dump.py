@@ -10,14 +10,14 @@ from copy import deepcopy
 import numpy as np
 
 
-def _env_flag(name, default=False):
+def _fedexing_env_flag(name, default=False):
     value = os.environ.get(name)
     if value is None:
         return default
     return value.lower() in ("1", "true", "yes", "on")
 
 
-def _env_int(name, default):
+def _fedexing_env_int(name, default):
     value = os.environ.get(name)
     if value is None:
         return default
@@ -27,7 +27,7 @@ def _env_int(name, default):
         return default
 
 
-def _json_default(obj):
+def _fedexing_json_default(obj):
     if isinstance(obj, np.ndarray):
         return obj.tolist()
     if isinstance(obj, np.integer):
@@ -39,37 +39,14 @@ def _json_default(obj):
     return str(obj)
 
 
-def _safe_len(value):
+def _fedexing_safe_len(value):
     try:
         return len(value)
     except TypeError:
         return None
 
 
-def _unit_summary(unit):
-    if not isinstance(unit, dict):
-        return {"type": type(unit).__name__}
-    location = unit.get("location") or {}
-    skill_state = unit.get("skill_state") or {}
-    return {
-        "keys": sorted(unit.keys()),
-        "runtime_id": unit.get("runtime_id"),
-        "player_id": unit.get("player_id"),
-        "config_id": unit.get("config_id"),
-        "actor_type": unit.get("actor_type"),
-        "sub_type": unit.get("sub_type"),
-        "camp": unit.get("camp"),
-        "hp": unit.get("hp"),
-        "max_hp": unit.get("max_hp"),
-        "level": unit.get("level"),
-        "money": unit.get("money"),
-        "moneyCnt": unit.get("moneyCnt"),
-        "location": {"x": location.get("x"), "z": location.get("z")},
-        "skill_slot_count": _safe_len(skill_state.get("slot_states", [])),
-    }
-
-
-def _summarize_observation(observation):
+def _fedexing_summarize_observation(observation):
     if not isinstance(observation, dict):
         return {"type": type(observation).__name__}
 
@@ -106,22 +83,45 @@ def _summarize_observation(observation):
         "bullet_count": len(bullets),
         "cake_count": len(cakes),
         "dead_action_count": len(frame_action.get("dead_action") or []),
-        "heroes": [_unit_summary(hero) for hero in hero_states],
-        "npcs_first": [_unit_summary(npc) for npc in npc_states[:8]],
+        "heroes": [_fedexing_unit_summary(hero) for hero in hero_states],
+        "npcs_first": [_fedexing_unit_summary(npc) for npc in npc_states[:8]],
         "bullet_keys": sorted(bullets[0].keys()) if bullets and isinstance(bullets[0], dict) else [],
         "cake_keys": sorted(cakes[0].keys()) if cakes and isinstance(cakes[0], dict) else [],
     }
 
 
-class FrameDumper:
+def _fedexing_unit_summary(unit):
+    if not isinstance(unit, dict):
+        return {"type": type(unit).__name__}
+    location = unit.get("location") or {}
+    skill_state = unit.get("skill_state") or {}
+    return {
+        "keys": sorted(unit.keys()),
+        "runtime_id": unit.get("runtime_id"),
+        "player_id": unit.get("player_id"),
+        "config_id": unit.get("config_id"),
+        "actor_type": unit.get("actor_type"),
+        "sub_type": unit.get("sub_type"),
+        "camp": unit.get("camp"),
+        "hp": unit.get("hp"),
+        "max_hp": unit.get("max_hp"),
+        "level": unit.get("level"),
+        "money": unit.get("money"),
+        "moneyCnt": unit.get("moneyCnt"),
+        "location": {"x": location.get("x"), "z": location.get("z")},
+        "skill_slot_count": _fedexing_safe_len(skill_state.get("slot_states", [])),
+    }
+
+
+class FedExingFrameDumper:
     """JSONL dumper controlled by HOK_DUMP_FRAMES environment variables."""
 
     def __init__(self, logger=None):
-        self.enabled = _env_flag("HOK_DUMP_FRAMES", False)
+        self.enabled = _fedexing_env_flag("HOK_DUMP_FRAMES", False)
         self.logger = logger
-        self.max_records = _env_int("HOK_DUMP_MAX_RECORDS", 80)
-        self.interval = max(_env_int("HOK_DUMP_INTERVAL", 1), 1)
-        self.include_raw = _env_flag("HOK_DUMP_RAW", True)
+        self.max_records = _fedexing_env_int("HOK_DUMP_MAX_RECORDS", 80)
+        self.interval = max(_fedexing_env_int("HOK_DUMP_INTERVAL", 1), 1)
+        self.include_raw = _fedexing_env_flag("HOK_DUMP_RAW", True)
         self.records = 0
         self.step_events_seen = 0
         self.path = None
@@ -133,7 +133,7 @@ class FrameDumper:
         os.makedirs(dump_dir, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         self.path = os.path.join(dump_dir, f"current_protocol_{stamp}_{os.getpid()}.jsonl")
-        self._write(
+        self._fedexing_write(
             {
                 "event": "meta",
                 "created_at": stamp,
@@ -145,9 +145,6 @@ class FrameDumper:
         )
         if self.logger:
             self.logger.info(f"HOK frame dumper enabled, writing to {self.path}")
-
-    def should_stop(self):
-        return self.enabled and self.records >= self.max_records
 
     def dump(self, event, episode, env_obs=None, observation=None, actions=None, env_reward=None):
         if not self.enabled or self.records >= self.max_records:
@@ -164,7 +161,7 @@ class FrameDumper:
         obs_summary = {}
         if isinstance(observation, dict):
             for agent_id, obs in observation.items():
-                obs_summary[str(agent_id)] = _summarize_observation(obs)
+                obs_summary[str(agent_id)] = _fedexing_summarize_observation(obs)
                 if self.include_raw:
                     obs_payload[str(agent_id)] = deepcopy(obs)
 
@@ -184,10 +181,13 @@ class FrameDumper:
             if isinstance(env_obs, dict):
                 record["extra_info"] = deepcopy(env_obs.get("extra_info"))
 
-        self._write(record)
+        self._fedexing_write(record)
         self.records += 1
 
-    def _write(self, record):
+    def _fedexing_write(self, record):
         with open(self.path, "a", encoding="utf-8") as file_obj:
-            json.dump(record, file_obj, ensure_ascii=False, default=_json_default)
+            json.dump(record, file_obj, ensure_ascii=False, default=_fedexing_json_default)
             file_obj.write("\n")
+
+    def should_stop(self):
+        return self.enabled and self.records >= self.max_records
