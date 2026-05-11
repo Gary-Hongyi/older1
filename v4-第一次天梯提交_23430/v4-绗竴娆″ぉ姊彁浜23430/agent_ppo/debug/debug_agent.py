@@ -52,7 +52,9 @@ from agent_ppo.utils.dfs_iterable_struct import dfs_iter_apply_fn
 from agent_ppo.conf.conf import GameConfig
     
 NO_ACTION = [0] * 6    # 不执行动作
-class DebugAgent:
+
+
+class FedExingDebugAgent:
 
     def __init__(self):
         self.last_position = None
@@ -78,7 +80,7 @@ class DebugAgent:
         self.buff_dict = {'skills': set(), 'marks': set()}
         self.last_at_target = False
         self.last_use_skill = False
-        
+
     def act(self, info: Info):
         """基于当前帧信息, 给出想要debug目标所需的动作"""
         self.info = info
@@ -370,7 +372,31 @@ class DebugAgent:
         # self.print(f"{Args.ID2HERO_NAME[info.hero_our.info.config_id]}, {info.sub_action_mask}")
         
         return self.action
-    
+
+    @staticmethod
+    def delta_action_16x16(center, target):
+        delta = target - center
+        max_abs = np.max(np.abs(delta))
+        if max_abs < 1e-6:
+            return np.array([8, 8], dtype=np.int32)
+        return np.ceil(delta / max_abs * 7).astype(np.int32) + [8, 8]
+
+    def follow_target(self, actor_info: ActorInfo):
+        x, z = actor_info.position
+        return self.move_target(x, z)
+
+    def move_target(self, x, z):
+        """ 到达指定位置所需的动作, camp默认None, 即两方都到达该位置
+        Returns:
+            distance: 二者相差的L2距离
+        """
+        info = self.info
+        target = np.array([x, z], np.float32)
+        now = info.hero_our.info.position
+        delta = self.delta_action_16x16(now, target)
+        self.action = [2, delta[0], delta[1], 0, 0, 0]
+        return get_dist(now, target)
+
     def normal_attack(self, target=None):
         """target选择为
         'hero': 敌方英雄
@@ -390,30 +416,14 @@ class DebugAgent:
         else:
             raise Exception(f"Don't know {target=}")
         return a
-    
-    def print_position(self):
-        self.print(f"position: {self.info.hero_our.info.position}")
 
     def print(self, message):
         message = f"[DEBUG] Frame{self.n_frame} Camp{self.camp+1}: {message}"
         # self.logger.info(message)
         print(message)
-    
-    def move_target(self, x, z):
-        """ 到达指定位置所需的动作, camp默认None, 即两方都到达该位置
-        Returns:
-            distance: 二者相差的L2距离
-        """
-        info = self.info
-        target = np.array([x, z], np.float32)
-        now = info.hero_our.info.position
-        delta = self.delta_action_16x16(now, target)
-        self.action = [2, delta[0], delta[1], 0, 0, 0]
-        return get_dist(now, target)
-    
-    def follow_target(self, actor_info: ActorInfo):
-        x, z = actor_info.position
-        return self.move_target(x, z)
+
+    def print_position(self):
+        self.print(f"position: {self.info.hero_our.info.position}")
 
     def use_skill(self, skill_id: int, target: str=None, skill_x: int=1, skill_z: int=1):
         """
@@ -447,11 +457,3 @@ class DebugAgent:
         self.action = np.array([id, 0, 0, skill_x, skill_z, target], np.int32) * mask
         self.action = self.action.tolist()
         return True
-    
-    @staticmethod
-    def delta_action_16x16(center, target):
-        delta = target - center
-        max_abs = np.max(np.abs(delta))
-        if max_abs < 1e-6:
-            return np.array([8, 8], dtype=np.int32)
-        return np.ceil(delta / max_abs * 7).astype(np.int32) + [8, 8]

@@ -15,9 +15,10 @@ import random
 from agent_ppo.conf.conf import Config, GameConfig
 import itertools
 
+
 # Loop through camps, shuffling camps before each major loop
 # 循环返回camps, 每次大循环前对camps进行shuffle
-def _lineup_iterator_shuffle_cycle(camps):
+def _fedexing_lineup_iterator_shuffle_cycle(camps):
     while True:
         random.shuffle(camps)
         for camp in camps:
@@ -36,7 +37,7 @@ def lineup_iterator_roundrobin_camp_heroes(camp_heroes=None):
         for lineup in lineups:
             camp.append(lineup)
         camps.append(camp)
-    return _lineup_iterator_shuffle_cycle(camps)
+    return _fedexing_lineup_iterator_shuffle_cycle(camps)
 
 
 ObsData = create_cls("ObsData", feature=None, legal_action=None, lstm_cell=None, lstm_hidden=None)
@@ -65,10 +66,6 @@ NONE_ACTION = [0, 15, 15, 15, 15, 0]
 _reward_mismatch_warn_count = 0
 
 
-def sample_process(collector):
-    return collector.sample_process()
-
-
 # Create the sample for the current frame
 # 创建当前帧的样本
 def build_frame(agent, observation):
@@ -90,7 +87,7 @@ def build_frame(agent, observation):
         feature_vec = np.array(observation["observation"])
 
     reward_dict = observation["reward"]
-    reward = _build_reward_head_vector(reward_dict)
+    reward = _fedexing_build_reward_head_vector(reward_dict)
     reward_sum = float(reward_dict["reward_sum"])
     reward_sum_from_heads = float(np.sum(reward))
     reward_diff = reward_sum_from_heads - reward_sum
@@ -108,7 +105,7 @@ def build_frame(agent, observation):
     prob, value, action = act_data.prob, act_data.value, act_data.action
     lstm_cell, lstm_hidden = act_data.lstm_cell, act_data.lstm_hidden
 
-    legal_action = _update_legal_action(observation["legal_action"], action)
+    legal_action = _fedexing_update_legal_action(observation["legal_action"], action)
     frame = Frame(
         frame_no=frame_no,
         feature=feature_vec.reshape([-1]),
@@ -120,14 +117,14 @@ def build_frame(agent, observation):
         next_value=np.zeros(Config.VALUE_HEAD_NUM, dtype=np.float32),
         advantage=np.zeros(Config.VALUE_HEAD_NUM, dtype=np.float32),
         prob=prob,
-        sub_action=_get_sub_action_mask(sub_action_mask, action[0]),
+        sub_action=_fedexing_get_sub_action_mask_def(sub_action_mask, action[0]),
         lstm_info=np.concatenate([lstm_cell.flatten(), lstm_hidden.flatten()]).reshape([-1]),
         is_train=False if action[0] < 0 else is_train,
     )
     return frame
 
 
-def _build_reward_head_vector(reward_dict):
+def _fedexing_build_reward_head_vector(reward_dict):
     return np.asarray(
         [
             sum(reward_dict.get(f"{reward_name}_weight", 0.0) for reward_name in GameConfig.REWARD_HEAD_GROUPS[name])
@@ -137,9 +134,15 @@ def _build_reward_head_vector(reward_dict):
     )
 
 
+def _fedexing_get_sub_action_mask_def(sub_action_mask, action_id):
+    if isinstance(sub_action_mask, dict):
+        return sub_action_mask.get(str(action_id), sub_action_mask.get(action_id, [0] * 6))
+    return sub_action_mask[action_id]
+
+
 # Construct legal_action based on the actual action taken
 # 根据实际采用的action，构建legal_action
-def _update_legal_action(original_la, action):
+def _fedexing_update_legal_action(original_la, action):
     target_size = Config.LABEL_SIZE_LIST[-1]
     top_size = Config.LABEL_SIZE_LIST[0]
     original_la = np.array(original_la)
@@ -149,13 +152,7 @@ def _update_legal_action(original_la, action):
     return np.concatenate([fix_part, target_la], axis=0)
 
 
-def _get_sub_action_mask(sub_action_mask, action_id):
-    if isinstance(sub_action_mask, dict):
-        return sub_action_mask.get(str(action_id), sub_action_mask.get(action_id, [0] * 6))
-    return sub_action_mask[action_id]
-
-
-class FrameCollector:
+class FedExingFrameCollector:
     def __init__(self, num_agents):
         self._data_shapes = Config.data_shapes
         self._LSTM_FRAME = Config.LSTM_TIME_STEPS
@@ -167,40 +164,7 @@ class FrameCollector:
         self.gamma = Config.GAMMA
         self.lamda = Config.LAMDA
 
-    def reset(self, num_agents):
-        self.num_agents = num_agents
-        self.rl_data_map = [collections.OrderedDict() for _ in range(self.num_agents)]
-        self.m_replay_buffer = [[] for _ in range(self.num_agents)]
-
-    def save_frame(self, rl_data_info, agent_id):
-        # samples must saved by frame_no order
-        # 样本必须按帧号顺序保存
-        reward = self._clip_reward(rl_data_info.reward)
-
-        if len(self.rl_data_map[agent_id]) > 0:
-            last_key = list(self.rl_data_map[agent_id].keys())[-1]
-            last_rl_data_info = self.rl_data_map[agent_id][last_key]
-            last_rl_data_info.next_value = rl_data_info.value
-            last_rl_data_info.reward = reward
-
-        rl_data_info.reward = np.zeros(Config.VALUE_HEAD_NUM, dtype=np.float32)
-        self.rl_data_map[agent_id][rl_data_info.frame_no] = rl_data_info
-
-    def save_last_frame(self, reward, agent_id):
-        if len(self.rl_data_map[agent_id]) > 0:
-            last_key = list(self.rl_data_map[agent_id].keys())[-1]
-            last_rl_data_info = self.rl_data_map[agent_id][last_key]
-            last_rl_data_info.next_value = np.zeros(Config.VALUE_HEAD_NUM, dtype=np.float32)
-            if isinstance(reward, dict):
-                reward = _build_reward_head_vector(reward)
-            last_rl_data_info.reward = self._clip_reward(reward)
-
-    def sample_process(self):
-        self._calc_reward()
-        self._format_data()
-        return self.m_replay_buffer
-
-    def _calc_reward(self):
+    def _fedexing_calc_reward(self):
         """
         Calculate cumulated reward and advantage with GAE.
         reward_sum: used for value loss
@@ -224,23 +188,12 @@ class FrameCollector:
                 rl_info.advantage = gae
                 rl_info.reward_sum = gae + rl_info.value
 
-    # For every LSTM_TIME_STEPS samples, concatenate 1 LSTM state
-    # 每LSTM_TIME_STEPS个样本，需要拼接1个lstm状态
-    def _reshape_lstm_batch_sample(self, sample_batch, sample_lstm):
-        sample = np.zeros([np.prod(sample_batch.shape) + np.prod(sample_lstm.shape)])
-        idx, s_idx = 0, 0
-
-        sample[-sample_lstm.shape[0] :] = sample_lstm
-        for split_shape in self._data_shapes[:-2]:
-            one_shape = split_shape[0] // self._LSTM_FRAME
-            sample[s_idx : s_idx + split_shape[0]] = sample_batch[:, idx : idx + one_shape].reshape([-1])
-            idx += one_shape
-            s_idx += split_shape[0]
-        return sample.astype(np.float32)
+    def _fedexing_clip_reward(self, reward, max=100, min=-100):
+        return np.clip(np.asarray(reward, dtype=np.float32), min, max)
 
     # Create the sample for the current frame
     # 根据LSTM_TIME_STEPS，组合送入样本池的样本
-    def _format_data(self):
+    def _fedexing_format_data(self):
         sample_one_size = np.sum(self._data_shapes[:-2]) // self._LSTM_FRAME
         sample_lstm_size = np.sum(self._data_shapes[-2:])
         sample_batch = np.zeros([self._LSTM_FRAME, sample_one_size])
@@ -292,14 +245,62 @@ class FrameCollector:
                 cnt += 1
                 if cnt == self._LSTM_FRAME:
                     cnt = 0
-                    sample_array = self._reshape_lstm_batch_sample(sample_batch, sample_lstm)
+                    sample_array = self._fedexing_reshape_lstm_batch_sample(sample_batch, sample_lstm)
                     # Wrap sample array into SampleData object
                     # 将样本数组包装为 SampleData 对象
                     self.m_replay_buffer[i].append(SampleData(sample=sample_array))
                     sample_lstm = rl_info.lstm_info
 
-    def _clip_reward(self, reward, max=100, min=-100):
-        return np.clip(np.asarray(reward, dtype=np.float32), min, max)
+    # For every LSTM_TIME_STEPS samples, concatenate 1 LSTM state
+    # 每LSTM_TIME_STEPS个样本，需要拼接1个lstm状态
+    def _fedexing_reshape_lstm_batch_sample(self, sample_batch, sample_lstm):
+        sample = np.zeros([np.prod(sample_batch.shape) + np.prod(sample_lstm.shape)])
+        idx, s_idx = 0, 0
+
+        sample[-sample_lstm.shape[0] :] = sample_lstm
+        for split_shape in self._data_shapes[:-2]:
+            one_shape = split_shape[0] // self._LSTM_FRAME
+            sample[s_idx : s_idx + split_shape[0]] = sample_batch[:, idx : idx + one_shape].reshape([-1])
+            idx += one_shape
+            s_idx += split_shape[0]
+        return sample.astype(np.float32)
 
     def __len__(self):
         return max([len(agent_samples) for agent_samples in self.rl_data_map])
+
+    def reset(self, num_agents):
+        self.num_agents = num_agents
+        self.rl_data_map = [collections.OrderedDict() for _ in range(self.num_agents)]
+        self.m_replay_buffer = [[] for _ in range(self.num_agents)]
+
+    def sample_process(self):
+        self._fedexing_calc_reward()
+        self._fedexing_format_data()
+        return self.m_replay_buffer
+
+    def save_frame(self, rl_data_info, agent_id):
+        # samples must saved by frame_no order
+        # 样本必须按帧号顺序保存
+        reward = self._fedexing_clip_reward(rl_data_info.reward)
+
+        if len(self.rl_data_map[agent_id]) > 0:
+            last_key = list(self.rl_data_map[agent_id].keys())[-1]
+            last_rl_data_info = self.rl_data_map[agent_id][last_key]
+            last_rl_data_info.next_value = rl_data_info.value
+            last_rl_data_info.reward = reward
+
+        rl_data_info.reward = np.zeros(Config.VALUE_HEAD_NUM, dtype=np.float32)
+        self.rl_data_map[agent_id][rl_data_info.frame_no] = rl_data_info
+
+    def save_last_frame(self, reward, agent_id):
+        if len(self.rl_data_map[agent_id]) > 0:
+            last_key = list(self.rl_data_map[agent_id].keys())[-1]
+            last_rl_data_info = self.rl_data_map[agent_id][last_key]
+            last_rl_data_info.next_value = np.zeros(Config.VALUE_HEAD_NUM, dtype=np.float32)
+            if isinstance(reward, dict):
+                reward = _fedexing_build_reward_head_vector(reward)
+            last_rl_data_info.reward = self._fedexing_clip_reward(reward)
+
+
+def sample_process(collector):
+    return collector.sample_process()

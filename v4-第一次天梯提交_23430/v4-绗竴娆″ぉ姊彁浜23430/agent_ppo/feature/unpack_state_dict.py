@@ -88,18 +88,18 @@ class Struct:
 
     def __init__(self, data: Optional[dict] = None):
         for key, value in (data or {}).items():
-            setattr(self, key, _wrap(value))
+            setattr(self, key, _fedexing_wrap(value))
 
     def __repr__(self):
         items = {k: v for k, v in self.__dict__.items() if not k.startswith("_")}
         return f"Struct({items})"
 
 
-def _wrap(value):
+def _fedexing_wrap(value):
     if isinstance(value, dict):
         return Struct(value)
     if isinstance(value, list):
-        return [_wrap(item) if isinstance(item, dict) else item for item in value]
+        return [_fedexing_wrap(item) if isinstance(item, dict) else item for item in value]
     return value
 
 
@@ -111,86 +111,11 @@ class Info:
     def __init__(self, observation: Optional[dict] = None, reverse_camp1: bool = True):
         self.reverse_camp1 = reverse_camp1
         self.id2type: Dict[int, str] = {}
-        self._set_empty_state()
+        self._fedexing_set_empty_state()
         if observation is not None:
             self.update(observation)
 
-    def reset(self):
-        self.id2type = {}
-        self._set_empty_state()
-
-    def update(self, observation: dict):
-        s = _select_single_observation(observation)
-        self.state_dict = s
-
-        self.player_id = int(_get(s, "player_id", default=0) or 0)
-        self.player_camp = _camp_index(_get(s, "camp", "player_camp", default=0))
-        self.game_id = _get(s, "env_id", "game_id", default="")
-        self.env_id = self.game_id
-
-        global inverse_position
-        inverse_position = self.player_camp == 1 and self.reverse_camp1
-
-        self.legal_action = np.asarray(_get(s, "legal_action", default=[]), dtype=np.float32)
-        self._raw_legal_action = self.legal_action
-        self.legal_actions = _split_legal_actions(self.legal_action)
-        self.sub_action_mask = _normalize_sub_action_mask(_get(s, "sub_action_mask", default={}))
-
-        self.frame_state = frame = _get(s, "frame_state", default={}) or {}
-        self.n_frame = int(_get(frame, "frame_no", "frameNo", default=0) or 0)
-        self.map_state = bool(_get(frame, "map_state", default=False))
-
-        hero_states = _get(frame, "hero_states", default=[]) or []
-        enemy_camp = 1 - self.player_camp if self.player_camp in (0, 1) else -1
-        self.hero_our = HeroInfo(hero_states, self.player_camp, self.player_id)
-        self.hero_enemy = HeroInfo(hero_states, enemy_camp)
-        for hero in (self.hero_our, self.hero_enemy):
-            if hero.info.id:
-                self.id2type[hero.info.id] = "hero"
-
-        npc_states = _get(frame, "npc_states", default=[]) or []
-        self.organ_our = OrganInfo(npc_states, self.player_camp)
-        self.organ_enemy = OrganInfo(npc_states, enemy_camp)
-        for organ in (self.organ_our, self.organ_enemy):
-            for actor in (organ.sub_tower, organ.crystal, organ.spring):
-                if actor.id:
-                    self.id2type[actor.id] = "organ"
-
-        self.soldiers_our = SoldierInfo(npc_states, self.player_camp)
-        self.soldiers_enemy = SoldierInfo(npc_states, enemy_camp)
-        for soldiers in (self.soldiers_our, self.soldiers_enemy):
-            for soldier in soldiers.merge:
-                if soldier.id:
-                    self.id2type[soldier.id] = "soldier"
-
-        self.river_crab = None
-        for npc in npc_states:
-            if int(_get_actor_value(npc, "config_id", default=0) or 0) == _RIVER_CRAB_CONFIG_ID:
-                self.river_crab = ActorInfo(npc)
-                if self.river_crab.id:
-                    self.id2type[self.river_crab.id] = "river_crab"
-                break
-
-        cakes = _get(frame, "cakes", default=None)
-        self.cake_our = None
-        self.cake_enemy = None
-        if cakes is not None:
-            self.cake_our = CakeInfo(cakes, self.player_camp)
-            self.cake_enemy = CakeInfo(cakes, enemy_camp)
-            if self.cake_our.position is None:
-                self.cake_our = None
-            if self.cake_enemy.position is None:
-                self.cake_enemy = None
-
-        bullets = _get(frame, "bullets", default=[]) or []
-        self.bullets_our = BulletsInfo(bullets, self.player_camp, self.id2type)
-        self.bullets_enemy = BulletsInfo(bullets, enemy_camp, self.id2type)
-
-        frame_action = _get(frame, "frame_action", default={}) or {}
-        self.deads = DeadsInfo(_get(frame_action, "dead_action", default=[]) or [])
-        return self
-
-    def _set_empty_state(self):
+    def _fedexing_set_empty_state(self):
         self.state_dict = {}
         self.player_id = 0
         self.player_camp = -1
@@ -216,6 +141,81 @@ class Info:
         self.bullets_enemy = BulletsInfo(None, 1, self.id2type)
         self.deads = DeadsInfo(None)
 
+    def reset(self):
+        self.id2type = {}
+        self._fedexing_set_empty_state()
+
+    def update(self, observation: dict):
+        s = _fedexing_select_single_observation(observation)
+        self.state_dict = s
+
+        self.player_id = int(_fedexing_get(s, "player_id", default=0) or 0)
+        self.player_camp = _fedexing_camp_index(_fedexing_get(s, "camp", "player_camp", default=0))
+        self.game_id = _fedexing_get(s, "env_id", "game_id", default="")
+        self.env_id = self.game_id
+
+        global inverse_position
+        inverse_position = self.player_camp == 1 and self.reverse_camp1
+
+        self.legal_action = np.asarray(_fedexing_get(s, "legal_action", default=[]), dtype=np.float32)
+        self._raw_legal_action = self.legal_action
+        self.legal_actions = _fedexing_split_legal_actions(self.legal_action)
+        self.sub_action_mask = _fedexing_normalize_sub_action_mask(_fedexing_get(s, "sub_action_mask", default={}))
+
+        self.frame_state = frame = _fedexing_get(s, "frame_state", default={}) or {}
+        self.n_frame = int(_fedexing_get(frame, "frame_no", "frameNo", default=0) or 0)
+        self.map_state = bool(_fedexing_get(frame, "map_state", default=False))
+
+        hero_states = _fedexing_get(frame, "hero_states", default=[]) or []
+        enemy_camp = 1 - self.player_camp if self.player_camp in (0, 1) else -1
+        self.hero_our = HeroInfo(hero_states, self.player_camp, self.player_id)
+        self.hero_enemy = HeroInfo(hero_states, enemy_camp)
+        for hero in (self.hero_our, self.hero_enemy):
+            if hero.info.id:
+                self.id2type[hero.info.id] = "hero"
+
+        npc_states = _fedexing_get(frame, "npc_states", default=[]) or []
+        self.organ_our = OrganInfo(npc_states, self.player_camp)
+        self.organ_enemy = OrganInfo(npc_states, enemy_camp)
+        for organ in (self.organ_our, self.organ_enemy):
+            for actor in (organ.sub_tower, organ.crystal, organ.spring):
+                if actor.id:
+                    self.id2type[actor.id] = "organ"
+
+        self.soldiers_our = SoldierInfo(npc_states, self.player_camp)
+        self.soldiers_enemy = SoldierInfo(npc_states, enemy_camp)
+        for soldiers in (self.soldiers_our, self.soldiers_enemy):
+            for soldier in soldiers.merge:
+                if soldier.id:
+                    self.id2type[soldier.id] = "soldier"
+
+        self.river_crab = None
+        for npc in npc_states:
+            if int(_fedexing_get_actor_value(npc, "config_id", default=0) or 0) == _RIVER_CRAB_CONFIG_ID:
+                self.river_crab = ActorInfo(npc)
+                if self.river_crab.id:
+                    self.id2type[self.river_crab.id] = "river_crab"
+                break
+
+        cakes = _fedexing_get(frame, "cakes", default=None)
+        self.cake_our = None
+        self.cake_enemy = None
+        if cakes is not None:
+            self.cake_our = CakeInfo(cakes, self.player_camp)
+            self.cake_enemy = CakeInfo(cakes, enemy_camp)
+            if self.cake_our.position is None:
+                self.cake_our = None
+            if self.cake_enemy.position is None:
+                self.cake_enemy = None
+
+        bullets = _fedexing_get(frame, "bullets", default=[]) or []
+        self.bullets_our = BulletsInfo(bullets, self.player_camp, self.id2type)
+        self.bullets_enemy = BulletsInfo(bullets, enemy_camp, self.id2type)
+
+        frame_action = _fedexing_get(frame, "frame_action", default={}) or {}
+        self.deads = DeadsInfo(_fedexing_get(frame_action, "dead_action", default=[]) or [])
+        return self
+
 
 class HeroInfo:
     """One hero state, split into Taichu's hero, actor, skill fields."""
@@ -226,86 +226,86 @@ class HeroInfo:
         camp: int,
         player_runtime_id: Optional[int] = None,
     ):
-        self.hero_state = _select_hero_state(hero_states, camp, player_runtime_id)
+        self.hero_state = _fedexing_select_hero_state(hero_states, camp, player_runtime_id)
         s = self.hero_state or {}
-        actor_state = _get(s, "actor_state", default=s) or {}
+        actor_state = _fedexing_get(s, "actor_state", default=s) or {}
 
-        self.player_id = int(_get(s, "player_id", default=0) or 0)
+        self.player_id = int(_fedexing_get(s, "player_id", default=0) or 0)
         self.info = ActorInfo(actor_state)
-        self.skill = SkillInfo(_get(s, "skill_state", default={}) or {})
-        self.equip_state = _get(s, "equip_state", default={}) or {}
-        self.level = max(1, int(_get(s, "level", default=1) or 1))
-        self.exp = int(_get(s, "exp", default=0) or 0)
-        self.money = int(_get(s, "money", default=0) or 0)
-        self.money_total = int(_get(s, "money_cnt", "moneyCnt", default=self.money) or 0)
+        self.skill = SkillInfo(_fedexing_get(s, "skill_state", default={}) or {})
+        self.equip_state = _fedexing_get(s, "equip_state", default={}) or {}
+        self.level = max(1, int(_fedexing_get(s, "level", default=1) or 1))
+        self.exp = int(_fedexing_get(s, "exp", default=0) or 0)
+        self.money = int(_fedexing_get(s, "money", default=0) or 0)
+        self.money_total = int(_fedexing_get(s, "money_cnt", "moneyCnt", default=self.money) or 0)
         self.moneyCnt = self.money_total
-        self.revive_time = int(_get(s, "revive_time", default=0) or 0)
+        self.revive_time = int(_fedexing_get(s, "revive_time", default=0) or 0)
 
-        self.killCnt = int(_get(s, "kill_cnt", "killCnt", default=0) or 0)
-        self.deadCnt = int(_get(s, "dead_cnt", "deadCnt", default=0) or 0)
-        self.assistCnt = int(_get(s, "assist_cnt", "assistCnt", default=0) or 0)
+        self.killCnt = int(_fedexing_get(s, "kill_cnt", "killCnt", default=0) or 0)
+        self.deadCnt = int(_fedexing_get(s, "dead_cnt", "deadCnt", default=0) or 0)
+        self.assistCnt = int(_fedexing_get(s, "assist_cnt", "assistCnt", default=0) or 0)
         self.kill_cnt = self.killCnt
         self.dead_cnt = self.deadCnt
         self.assist_cnt = self.assistCnt
         self.kda = [self.killCnt, self.deadCnt, self.assistCnt]
 
-        self.totalHurt = int(_get(s, "total_hurt", "totalHurt", default=0) or 0)
-        self.totalHurtToHero = int(_get(s, "total_hurt_to_hero", "totalHurtToHero", default=0) or 0)
+        self.totalHurt = int(_fedexing_get(s, "total_hurt", "totalHurt", default=0) or 0)
+        self.totalHurtToHero = int(_fedexing_get(s, "total_hurt_to_hero", "totalHurtToHero", default=0) or 0)
         self.totalBeHurtByHero = int(
-            _get(s, "total_be_hurt_by_hero", "totalBeHurtByHero", default=0) or 0
+            _fedexing_get(s, "total_be_hurt_by_hero", "totalBeHurtByHero", default=0) or 0
         )
         self.hurt_total = self.totalHurt
         self.hurt_hero_total = self.totalHurtToHero
         self.be_hurt_total = self.totalBeHurtByHero
 
-        self.isInGrass = bool(_get(s, "is_in_grass", "isInGrass", default=False))
+        self.isInGrass = bool(_fedexing_get(s, "is_in_grass", "isInGrass", default=False))
         self.flag_in_grass = self.isInGrass
-        self.canBuyEquip = bool(_get(s, "canBuyEquip", default=False))
+        self.canBuyEquip = bool(_fedexing_get(s, "canBuyEquip", default=False))
         self.flag_buy_equip = self.canBuyEquip
-        self.passive_skill = _get(s, "passive_skill", default=None)
-        self.real_cmd = _get(s, "real_cmd", default=[]) or []
-        self.take_hurt_infos = _get(s, "take_hurt_infos", default=[]) or []
+        self.passive_skill = _fedexing_get(s, "passive_skill", default=None)
+        self.real_cmd = _fedexing_get(s, "real_cmd", default=[]) or []
+        self.take_hurt_infos = _fedexing_get(s, "take_hurt_infos", default=[]) or []
 
 
 class ActorInfo:
     """Actor-like state shared by heroes, soldiers, organs, and monsters."""
 
     def __init__(self, actor_state: Optional[dict]):
-        s = _actor_payload(actor_state)
+        s = _fedexing_actor_payload(actor_state)
         self.actor_state = s
-        self.config_id = int(_get(s, "config_id", "configId", default=0) or 0)
-        self.id = int(_get(s, "runtime_id", "runtimeId", default=0) or 0)
+        self.config_id = int(_fedexing_get(s, "config_id", "configId", default=0) or 0)
+        self.id = int(_fedexing_get(s, "runtime_id", "runtimeId", default=0) or 0)
         self.runtime_id = self.id
-        self.actor_type = _get(s, "actor_type", default=-1)
-        self.sub_type = _get(s, "sub_type", default=-1)
-        self.type = [_actor_type_name(self.actor_type), _actor_sub_type_name(self.sub_type)]
-        self.camp = _camp_index(_get(s, "camp", default=0))
-        self.behave_raw = _get(s, "behav_mode", default=0)
-        self.behave = _behavior_name(self.behave_raw)
-        self.position = cvt_position(_get(s, "location", default=None))
-        self.forward = cvt_position(_get(s, "forward", default=None))
-        self.hp = int(_get(s, "hp", default=0) or 0)
-        self.hp_max = max(1, int(_get(s, "max_hp", "maxHp", default=1) or 1))
+        self.actor_type = _fedexing_get(s, "actor_type", default=-1)
+        self.sub_type = _fedexing_get(s, "sub_type", default=-1)
+        self.type = [_fedexing_actor_type_name(self.actor_type), _fedexing_actor_sub_type_name(self.sub_type)]
+        self.camp = _fedexing_camp_index(_fedexing_get(s, "camp", default=0))
+        self.behave_raw = _fedexing_get(s, "behav_mode", default=0)
+        self.behave = _fedexing_behavior_name(self.behave_raw)
+        self.position = cvt_position(_fedexing_get(s, "location", default=None))
+        self.forward = cvt_position(_fedexing_get(s, "forward", default=None))
+        self.hp = int(_fedexing_get(s, "hp", default=0) or 0)
+        self.hp_max = max(1, int(_fedexing_get(s, "max_hp", "maxHp", default=1) or 1))
 
-        values = _get(s, "values", default={}) or {}
+        values = _fedexing_get(s, "values", default={}) or {}
         self.values = values
-        self.ep = int(_get(s, "ep", default=_get(values, "ep", default=0)) or 0)
-        self.ep_max = max(1, int(_get(s, "max_ep", default=_get(values, "max_ep", default=1)) or 1))
-        self.hp_recover = int(_get(s, "hp_recover", default=_get(values, "hp_recover", default=0)) or 0)
-        self.ep_recover = int(_get(s, "ep_recover", default=_get(values, "ep_recover", default=0)) or 0)
+        self.ep = int(_fedexing_get(s, "ep", default=_fedexing_get(values, "ep", default=0)) or 0)
+        self.ep_max = max(1, int(_fedexing_get(s, "max_ep", default=_fedexing_get(values, "max_ep", default=1)) or 1))
+        self.hp_recover = int(_fedexing_get(s, "hp_recover", default=_fedexing_get(values, "hp_recover", default=0)) or 0)
+        self.ep_recover = int(_fedexing_get(s, "ep_recover", default=_fedexing_get(values, "ep_recover", default=0)) or 0)
 
-        self.attack_range = int(_get(s, "attack_range", default=0) or 0)
-        self.attack_target = int(_get(s, "attack_target", default=0) or 0)
-        self.kill_bonus = int(_get(s, "kill_income", "kill_bonus", default=0) or 0)
+        self.attack_range = int(_fedexing_get(s, "attack_range", default=0) or 0)
+        self.attack_target = int(_fedexing_get(s, "attack_target", default=0) or 0)
+        self.kill_bonus = int(_fedexing_get(s, "kill_income", "kill_bonus", default=0) or 0)
         self.hit_target_infos = [
-            HitTargetInfo(item) for item in (_get(s, "hit_target_info", default=[]) or [])
+            HitTargetInfo(item) for item in (_fedexing_get(s, "hit_target_info", default=[]) or [])
         ]
-        self.sight_range = int(_get(s, "sight_area", "sight_range", default=0) or 0)
-        self.buff_state = _get(s, "buff_state", default={}) or {}
+        self.sight_range = int(_fedexing_get(s, "sight_area", "sight_range", default=0) or 0)
+        self.buff_state = _fedexing_get(s, "buff_state", default={}) or {}
         self.buff = BuffInfo(self.buff_state)
-        self.abilities = _get(s, "abilities", default=[]) or []
-        self.camp_visible = _get(s, "camp_visible", default=[]) or []
-        self.hurt_hero_info = _get(s, "hurt_hero_info", default=[]) or []
+        self.abilities = _fedexing_get(s, "abilities", default=[]) or []
+        self.camp_visible = _fedexing_get(s, "camp_visible", default=[]) or []
+        self.hurt_hero_info = _fedexing_get(s, "hurt_hero_info", default=[]) or []
 
 
 class SkillInfo:
@@ -313,7 +313,7 @@ class SkillInfo:
 
     def __init__(self, skill_state: Optional[dict]):
         self.skill_state = skill_state or {}
-        raw_slots = list(_get(self.skill_state, "slot_states", default=[]) or [])
+        raw_slots = list(_fedexing_get(self.skill_state, "slot_states", default=[]) or [])
         slots = [SlotInfo(raw_slots[i] if i < len(raw_slots) else None) for i in range(7)]
         self.slots = slots
         self.noraml_attack = slots[0]
@@ -333,21 +333,21 @@ class SlotInfo:
     def __init__(self, slot_state: Optional[dict]):
         s = slot_state or {}
         self.slot_state = s
-        self.config_id = int(_get(s, "configId", "config_id", default=0) or 0)
+        self.config_id = int(_fedexing_get(s, "configId", "config_id", default=0) or 0)
         self.configId = self.config_id
-        self.slot_type_raw = _get(s, "slot_type", default=0)
-        self.slot_type = _slot_type_name(self.slot_type_raw)
-        self.level = int(_get(s, "level", default=0) or 0)
-        self.usable = bool(_get(s, "usable", default=False))
-        self.cd = int(_get(s, "cooldown", "cd", default=0) or 0)
-        self.cd_max = int(_get(s, "cooldown_max", "cd_max", default=1 if slot_state is None else 0) or 0)
+        self.slot_type_raw = _fedexing_get(s, "slot_type", default=0)
+        self.slot_type = _fedexing_slot_type_name(self.slot_type_raw)
+        self.level = int(_fedexing_get(s, "level", default=0) or 0)
+        self.usable = bool(_fedexing_get(s, "usable", default=False))
+        self.cd = int(_fedexing_get(s, "cooldown", "cd", default=0) or 0)
+        self.cd_max = int(_fedexing_get(s, "cooldown_max", "cd_max", default=1 if slot_state is None else 0) or 0)
         self.cooldown = self.cd
         self.cooldown_max = self.cd_max
-        self.count = int(_get(s, "usedTimes", "used_times", default=0) or 0)
-        self.hit_hero_count = int(_get(s, "hitHeroTimes", "hit_hero_times", default=0) or 0)
-        self.flag_used = int(_get(s, "succUsedInFrame", "succ_used_in_frame", default=0) or 0)
-        self.next_config_id = int(_get(s, "nextConfigID", "next_config_id", default=0) or 0)
-        self.combo_effect_time = int(_get(s, "comboEffectTime", "combo_effect_time", default=0) or 0)
+        self.count = int(_fedexing_get(s, "usedTimes", "used_times", default=0) or 0)
+        self.hit_hero_count = int(_fedexing_get(s, "hitHeroTimes", "hit_hero_times", default=0) or 0)
+        self.flag_used = int(_fedexing_get(s, "succUsedInFrame", "succ_used_in_frame", default=0) or 0)
+        self.next_config_id = int(_fedexing_get(s, "nextConfigID", "next_config_id", default=0) or 0)
+        self.combo_effect_time = int(_fedexing_get(s, "comboEffectTime", "combo_effect_time", default=0) or 0)
 
 
 class OrganInfo:
@@ -358,14 +358,14 @@ class OrganInfo:
         self.crystal = ActorInfo(None)
         self.spring = ActorInfo(None)
         for npc in npc_states or []:
-            if _camp_index(_get_actor_value(npc, "camp", default=0)) != camp:
+            if _fedexing_camp_index(_fedexing_get_actor_value(npc, "camp", default=0)) != camp:
                 continue
-            sub_type = _get_actor_value(npc, "sub_type", default=None)
-            if _sub_type_matches(sub_type, "ACTOR_SUB_TOWER", 21):
+            sub_type = _fedexing_get_actor_value(npc, "sub_type", default=None)
+            if _fedexing_sub_type_matches(sub_type, "ACTOR_SUB_TOWER", 21):
                 self.sub_tower = ActorInfo(npc)
-            elif _sub_type_matches(sub_type, "ACTOR_SUB_CRYSTAL", 24):
+            elif _fedexing_sub_type_matches(sub_type, "ACTOR_SUB_CRYSTAL", 24):
                 self.crystal = ActorInfo(npc)
-            elif _sub_type_matches(sub_type, "ACTOR_SUB_TOWER_SPRING", 23):
+            elif _fedexing_sub_type_matches(sub_type, "ACTOR_SUB_TOWER_SPRING", 23):
                 self.spring = ActorInfo(npc)
 
 
@@ -378,9 +378,9 @@ class SoldierInfo:
         self.car: List[ActorInfo] = []
         self.merge: List[ActorInfo] = []
         for npc in npc_states or []:
-            if _camp_index(_get_actor_value(npc, "camp", default=0)) != camp:
+            if _fedexing_camp_index(_fedexing_get_actor_value(npc, "camp", default=0)) != camp:
                 continue
-            if not _sub_type_matches(_get_actor_value(npc, "sub_type", default=None), "ACTOR_SUB_SOLDIER", 11):
+            if not _fedexing_sub_type_matches(_fedexing_get_actor_value(npc, "sub_type", default=None), "ACTOR_SUB_SOLDIER", 11):
                 continue
             info = ActorInfo(npc)
             if info.config_id in _SOLDIER_CLOSE_CONFIG_IDS:
@@ -404,14 +404,14 @@ class CakeInfo:
         self.position = None
         self.camp = None
         for cake in cakes or []:
-            collider = _get(cake, "collider", default={}) or {}
-            location = _get(collider, "location", default=None)
-            x = _position_component(location, "x", 0)
+            collider = _fedexing_get(cake, "collider", default={}) or {}
+            location = _fedexing_get(collider, "location", default=None)
+            x = _fedexing_position_component(location, "x", 0)
             cake_camp = int(float(x) > 0)
             if cake_camp != camp:
                 continue
             self.cake_state = cake
-            self.config_id = int(_get(cake, "configId", "config_id", default=0) or 0)
+            self.config_id = int(_fedexing_get(cake, "configId", "config_id", default=0) or 0)
             self.position = cvt_position(location)
             self.camp = cake_camp
             break
@@ -427,9 +427,9 @@ class BulletsInfo:
         self.organ: List[BulletInfo] = []
         self.merge: List[BulletInfo] = []
         for bullet in bullets or []:
-            if _camp_index(_get(bullet, "camp", default=0)) != camp:
+            if _fedexing_camp_index(_fedexing_get(bullet, "camp", default=0)) != camp:
                 continue
-            source = int(_get(bullet, "source_actor", default=0) or 0)
+            source = int(_fedexing_get(bullet, "source_actor", default=0) or 0)
             source_type = self.id2type.get(source)
             if source_type is None:
                 continue
@@ -448,13 +448,13 @@ class BulletInfo:
 
     def __init__(self, bullet: dict, source_type: str):
         self.bullet_state = bullet
-        self.id = int(_get(bullet, "runtime_id", default=0) or 0)
-        self.source_id = int(_get(bullet, "source_actor", default=0) or 0)
-        self.camp = _camp_index(_get(bullet, "camp", default=0))
-        self.slot_type_raw = _get(bullet, "slot_type", default=0)
-        self.slot_type = _slot_type_name(self.slot_type_raw)
-        self.skill_id = int(_get(bullet, "skill_id", default=0) or 0)
-        self.position = cvt_position(_get(bullet, "location", default=None))
+        self.id = int(_fedexing_get(bullet, "runtime_id", default=0) or 0)
+        self.source_id = int(_fedexing_get(bullet, "source_actor", default=0) or 0)
+        self.camp = _fedexing_camp_index(_fedexing_get(bullet, "camp", default=0))
+        self.slot_type_raw = _fedexing_get(bullet, "slot_type", default=0)
+        self.slot_type = _fedexing_slot_type_name(self.slot_type_raw)
+        self.skill_id = int(_fedexing_get(bullet, "skill_id", default=0) or 0)
+        self.position = cvt_position(_fedexing_get(bullet, "location", default=None))
         self.type = source_type
 
 
@@ -484,10 +484,10 @@ class DeadsInfo:
 class DeadInfo:
     def __init__(self, dead: dict):
         self.dead_state = dead
-        self.death = ActionActorInfo(_get(dead, "death", default={}) or {})
-        self.killer = ActionActorInfo(_get(dead, "killer", default={}) or {})
+        self.death = ActionActorInfo(_fedexing_get(dead, "death", default={}) or {})
+        self.killer = ActionActorInfo(_fedexing_get(dead, "killer", default={}) or {})
         self.assist_set = [
-            ActionActorInfo(item) for item in (_get(dead, "assist_set", default=[]) or [])
+            ActionActorInfo(item) for item in (_fedexing_get(dead, "assist_set", default=[]) or [])
         ]
 
 
@@ -497,12 +497,12 @@ class ActionActorInfo:
     def __init__(self, info: Optional[dict]):
         s = info or {}
         self.action_actor_state = s
-        self.config_id = int(_get(s, "config_id", "configId", default=0) or 0)
-        self.id = int(_get(s, "runtime_id", default=0) or 0)
-        self.actor_type = _get(s, "actor_type", default=-1)
-        self.sub_type = _get(s, "sub_type", default=-1)
-        self.type = [_actor_type_name(self.actor_type), _actor_sub_type_name(self.sub_type)]
-        self.camp = _camp_index(_get(s, "camp", default=0))
+        self.config_id = int(_fedexing_get(s, "config_id", "configId", default=0) or 0)
+        self.id = int(_fedexing_get(s, "runtime_id", default=0) or 0)
+        self.actor_type = _fedexing_get(s, "actor_type", default=-1)
+        self.sub_type = _fedexing_get(s, "sub_type", default=-1)
+        self.type = [_fedexing_actor_type_name(self.actor_type), _fedexing_actor_sub_type_name(self.sub_type)]
+        self.camp = _fedexing_camp_index(_fedexing_get(s, "camp", default=0))
 
 
 class BuffInfo:
@@ -515,11 +515,11 @@ class BuffInfo:
         self.marks: List[BuffMarkInfo] = []
         self.marks_ids: List[int] = []
         self.marks_layers: List[int] = []
-        for item in _get(self.buff_state, "buff_skills", default=[]) or []:
+        for item in _fedexing_get(self.buff_state, "buff_skills", default=[]) or []:
             info = BuffSkillInfo(item)
             self.skills.append(info)
             self.skill_ids.append(info.id)
-        for item in _get(self.buff_state, "buff_marks", default=[]) or []:
+        for item in _fedexing_get(self.buff_state, "buff_marks", default=[]) or []:
             info = BuffMarkInfo(item)
             self.marks.append(info)
             self.marks_ids.append(info.id)
@@ -529,37 +529,37 @@ class BuffInfo:
 class BuffSkillInfo:
     def __init__(self, buff_skill: dict):
         self.buff_skill_state = buff_skill
-        self.id = int(_get(buff_skill, "configId", "config_id", default=0) or 0)
-        self.start_time = _get(buff_skill, "startTime", "start_time", default=0)
-        self.times = int(_get(buff_skill, "times", default=0) or 0)
+        self.id = int(_fedexing_get(buff_skill, "configId", "config_id", default=0) or 0)
+        self.start_time = _fedexing_get(buff_skill, "startTime", "start_time", default=0)
+        self.times = int(_fedexing_get(buff_skill, "times", default=0) or 0)
         self.buff_skill_id = self.id
 
 
 class BuffMarkInfo:
     def __init__(self, buff_mark: dict):
         self.buff_mark_state = buff_mark
-        self.actor_id = int(_get(buff_mark, "origin_actorId", "origin_actor_id", default=0) or 0)
-        self.id = int(_get(buff_mark, "configId", "config_id", default=0) or 0)
-        self.layer = int(_get(buff_mark, "layer", default=0) or 0)
+        self.actor_id = int(_fedexing_get(buff_mark, "origin_actorId", "origin_actor_id", default=0) or 0)
+        self.id = int(_fedexing_get(buff_mark, "configId", "config_id", default=0) or 0)
+        self.layer = int(_fedexing_get(buff_mark, "layer", default=0) or 0)
         self.buff_mark_id = self.id
 
 
 class HitTargetInfo:
     def __init__(self, info: dict):
         self.hit_target_info = info
-        self.hit_target = int(_get(info, "hit_target", default=0) or 0)
-        self.skill_id = int(_get(info, "skill_id", default=0) or 0)
-        self.slot_type_raw = _get(info, "slot_type", default=0)
-        self.slot_type = _slot_type_name(self.slot_type_raw)
-        self.conti_hit_count = int(_get(info, "conti_hit_count", default=0) or 0)
+        self.hit_target = int(_fedexing_get(info, "hit_target", default=0) or 0)
+        self.skill_id = int(_fedexing_get(info, "skill_id", default=0) or 0)
+        self.slot_type_raw = _fedexing_get(info, "slot_type", default=0)
+        self.slot_type = _fedexing_slot_type_name(self.slot_type_raw)
+        self.conti_hit_count = int(_fedexing_get(info, "conti_hit_count", default=0) or 0)
 
 
 def cvt_position(position: Any):
     """Return [x, z] with red-side mirroring and unseen padding preserved."""
 
     flag = -1 if inverse_position else 1
-    x = _position_component(position, "x", 0)
-    z = _position_component(position, "z", 0)
+    x = _fedexing_position_component(position, "x", 0)
+    z = _fedexing_position_component(position, "z", 0)
 
     def convert(value):
         try:
@@ -574,7 +574,7 @@ def cvt_position(position: Any):
 
 
 def cvt_camp_str2int(camp: Any):
-    return _camp_index(camp)
+    return _fedexing_camp_index(camp)
 
 
 def info2dict(
@@ -591,16 +591,16 @@ def info2dict(
     """
 
     skip = set(keys or _SHOW_SKIP_KEYS)
-    value = _to_plain(info, skip_keys=skip_keys, skip=skip)
+    value = _fedexing_to_plain(info, skip_keys=skip_keys, skip=skip)
     if depth > 0:
         return value
-    text = json.dumps(value, ensure_ascii=False, indent=2, default=_json_default)
+    text = json.dumps(value, ensure_ascii=False, indent=2, default=_fedexing_json_default)
     if show:
         print(text)
     return value, text
 
 
-def _select_single_observation(observation: dict) -> dict:
+def _fedexing_select_single_observation(observation: dict) -> dict:
     if not isinstance(observation, dict):
         return {}
     if "frame_state" in observation or "camp" in observation or "player_camp" in observation:
@@ -611,7 +611,7 @@ def _select_single_observation(observation: dict) -> dict:
     return observation
 
 
-def _select_hero_state(
+def _fedexing_select_hero_state(
     hero_states: Optional[Iterable[dict]],
     camp: int,
     player_runtime_id: Optional[int],
@@ -620,15 +620,15 @@ def _select_hero_state(
         return None
     by_camp = None
     for hero in hero_states:
-        runtime_id = int(_get_actor_value(hero, "runtime_id", default=0) or 0)
+        runtime_id = int(_fedexing_get_actor_value(hero, "runtime_id", default=0) or 0)
         if player_runtime_id and runtime_id == int(player_runtime_id):
             return hero
-        if _camp_index(_get_actor_value(hero, "camp", default=0)) == camp:
+        if _fedexing_camp_index(_fedexing_get_actor_value(hero, "camp", default=0)) == camp:
             by_camp = hero
     return by_camp
 
 
-def _split_legal_actions(raw_la: np.ndarray):
+def _fedexing_split_legal_actions(raw_la: np.ndarray):
     label_sizes = list(getattr(Config, "LABEL_SIZE_LIST", [12, 16, 16, 16, 16, 9]))
     expected = sum(label_sizes[:-1]) + label_sizes[0] * label_sizes[-1]
     if raw_la.size != expected:
@@ -642,7 +642,7 @@ def _split_legal_actions(raw_la: np.ndarray):
     return splits
 
 
-def _normalize_sub_action_mask(raw_mask: Any):
+def _fedexing_normalize_sub_action_mask(raw_mask: Any):
     if isinstance(raw_mask, dict):
         return {
             int(key): np.asarray(value, dtype=np.float32)
@@ -656,7 +656,7 @@ def _normalize_sub_action_mask(raw_mask: Any):
     return {}
 
 
-def _actor_payload(data: Optional[dict]):
+def _fedexing_actor_payload(data: Optional[dict]):
     if not isinstance(data, dict):
         return {}
     nested = data.get("actor_state")
@@ -665,7 +665,7 @@ def _actor_payload(data: Optional[dict]):
     return data
 
 
-def _get_actor_value(data: Optional[dict], key: str, default=None):
+def _fedexing_get_actor_value(data: Optional[dict], key: str, default=None):
     if not isinstance(data, dict):
         return default
     if key in data:
@@ -676,7 +676,7 @@ def _get_actor_value(data: Optional[dict], key: str, default=None):
     return default
 
 
-def _get(data: Any, *keys: str, default=None):
+def _fedexing_get(data: Any, *keys: str, default=None):
     if not isinstance(data, dict):
         return default
     for key in keys:
@@ -685,7 +685,7 @@ def _get(data: Any, *keys: str, default=None):
     return default
 
 
-def _camp_index(camp: Any):
+def _fedexing_camp_index(camp: Any):
     if camp is None:
         return -1
     if isinstance(camp, str):
@@ -706,7 +706,7 @@ def _camp_index(camp: Any):
     return -1
 
 
-def _position_component(position: Any, axis: str, default=0):
+def _fedexing_position_component(position: Any, axis: str, default=0):
     if isinstance(position, dict):
         return position.get(axis, default)
     if isinstance(position, (list, tuple)):
@@ -720,7 +720,7 @@ def _position_component(position: Any, axis: str, default=0):
     return default
 
 
-def _actor_type_name(actor_type: Any):
+def _fedexing_actor_type_name(actor_type: Any):
     if isinstance(actor_type, str):
         return _ACTOR_TYPE_ALIASES.get(actor_type, actor_type)
     try:
@@ -730,7 +730,7 @@ def _actor_type_name(actor_type: Any):
     return _ACTOR_TYPE_NAMES.get(actor_type, f"ACTOR_UNKNOWN_{actor_type}")
 
 
-def _actor_sub_type_name(sub_type: Any):
+def _fedexing_actor_sub_type_name(sub_type: Any):
     if isinstance(sub_type, str):
         return _ACTOR_SUB_TYPE_ALIASES.get(sub_type, sub_type)
     try:
@@ -740,11 +740,11 @@ def _actor_sub_type_name(sub_type: Any):
     return _ACTOR_SUB_TYPE_NAMES.get(sub_type, f"ACTOR_SUB_UNKNOWN_{sub_type}")
 
 
-def _sub_type_matches(sub_type: Any, name: str, value: int):
-    return _actor_sub_type_name(sub_type) == name or sub_type == value
+def _fedexing_sub_type_matches(sub_type: Any, name: str, value: int):
+    return _fedexing_actor_sub_type_name(sub_type) == name or sub_type == value
 
 
-def _behavior_name(behavior: Any):
+def _fedexing_behavior_name(behavior: Any):
     if isinstance(behavior, str):
         return behavior
     try:
@@ -754,7 +754,7 @@ def _behavior_name(behavior: Any):
     return _BEHAVIOR_NAMES.get(behavior, f"State_{behavior}")
 
 
-def _slot_type_name(slot_type: Any):
+def _fedexing_slot_type_name(slot_type: Any):
     if isinstance(slot_type, str):
         return slot_type
     try:
@@ -766,7 +766,7 @@ def _slot_type_name(slot_type: Any):
     return f"SLOT_SKILL_{slot_type}"
 
 
-def _to_plain(obj: Any, skip_keys: bool, skip: set):
+def _fedexing_to_plain(obj: Any, skip_keys: bool, skip: set):
     if obj is None:
         return None
     if isinstance(obj, np.ndarray):
@@ -775,11 +775,11 @@ def _to_plain(obj: Any, skip_keys: bool, skip: set):
         return obj.item()
     if isinstance(obj, dict):
         return {
-            _to_plain(key, skip_keys=False, skip=skip): _to_plain(value, skip_keys, skip)
+            _fedexing_to_plain(key, skip_keys=False, skip=skip): _fedexing_to_plain(value, skip_keys, skip)
             for key, value in obj.items()
         }
     if isinstance(obj, (list, tuple)):
-        return [_to_plain(item, skip_keys, skip) for item in obj]
+        return [_fedexing_to_plain(item, skip_keys, skip) for item in obj]
     if hasattr(obj, "__dict__"):
         result = {}
         for key, value in obj.__dict__.items():
@@ -787,12 +787,12 @@ def _to_plain(obj: Any, skip_keys: bool, skip: set):
                 continue
             if skip_keys and key in skip:
                 continue
-            result[key] = _to_plain(value, skip_keys, skip)
+            result[key] = _fedexing_to_plain(value, skip_keys, skip)
         return result
     return obj
 
 
-def _json_default(obj: Any):
+def _fedexing_json_default(obj: Any):
     if isinstance(obj, np.ndarray):
         return obj.tolist()
     if isinstance(obj, np.generic):
