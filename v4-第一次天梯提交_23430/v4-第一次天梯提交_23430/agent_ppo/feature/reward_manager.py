@@ -113,11 +113,22 @@ class FedExingGameRewardManager:
                     reward_struct.last_frame_value = m.last_frame_value - e.last_frame_value
                     reward_struct.value = reward_struct.cur_frame_value - reward_struct.last_frame_value
             elif reward_name == "forward":
-                reward_struct.value = m.cur_frame_value
+                # Frame-to-frame progress delta: positive means moved closer to enemy tower.
+                # 前进塑形：帧间差分，正值表示朝敌方塔推进。
+                reward_struct.cur_frame_value = m.cur_frame_value
+                reward_struct.last_frame_value = m.last_frame_value
+                reward_struct.value = reward_struct.cur_frame_value - reward_struct.last_frame_value
                 if GameConfig.REMOVE_FORWARD_AFTER is not None:
                     reward_struct.value *= (frame_no <= GameConfig.REMOVE_FORWARD_AFTER)
             elif reward_name == "last_hit":
                 reward_struct.value = m.cur_frame_value
+            elif reward_name == "hurt_to_hero":
+                # Zero-sum frame delta with clamp to prevent reward explosion.
+                # 零和帧间差分，限幅防止奖励爆炸。
+                reward_struct.cur_frame_value = m.cur_frame_value - e.cur_frame_value
+                reward_struct.last_frame_value = m.last_frame_value - e.last_frame_value
+                raw_delta = reward_struct.cur_frame_value - reward_struct.last_frame_value
+                reward_struct.value = max(-800.0, min(800.0, raw_delta))
             elif reward_name == "win_loss":
                 reward_struct.value = 0.0
                 if self._win_loss_given:
