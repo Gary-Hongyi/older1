@@ -430,5 +430,18 @@ class Agent(BaseAgent):
 
 
 def _fedexing_choose_summoner_skill(my_hero_id, opponent_hero_id):
-    # 2026赛题只开放 112/133；闪现对两个射手都稳定，先作为确定性基线。
+    # Matchup-based summoner skill selection for 2026 1v1 (heroes 112/133).
+    # 基于对局匹配的召唤师技能选择（2026赛季1v1，英雄112/133）。
+    # Mirror matchups: Flash is stable for both marksmen.
+    # Cross matchups: Cleanse helps survive the opposing CC chain.
+    _MATCHUP_SKILL = {
+        (112, 112): 80115,  # Luban vs Luban → Flash / 闪现
+        (133, 133): 80115,  # Di Renjie vs Di Renjie → Flash / 闪现
+        (112, 133): 80107,  # Luban vs Di Renjie → Cleanse / 净化
+        (133, 112): 80107,  # Di Renjie vs Luban → Cleanse / 净化
+    }
+    if opponent_hero_id is not None:
+        skill = _MATCHUP_SKILL.get((my_hero_id, opponent_hero_id))
+        if skill is not None:
+            return skill
     return DEFAULT_SUMMONER_SKILL

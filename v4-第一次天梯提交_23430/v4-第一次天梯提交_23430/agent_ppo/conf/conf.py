@@ -17,15 +17,15 @@ class GameConfig:
     REWARD_WEIGHT_DICT = {
         "hp_point": 2.0,
         "tower_hp_point": 5.0,
-        "money": 0.008,
+        "money": 0.006,
         "ep_rate": 0.75,
         "death": -1.0,
-        "kill": -0.6,
-        "exp": 0.008,
-        "last_hit": 0.5,
+        "kill": 0.6,
+        "exp": 0.006,
+        "last_hit": 0.4,
         "forward": 0.01,
-        # "hurt_to_hero": 0.005,
-        # "win_loss": 10.0,
+        "hurt_to_hero": 0.003,
+        "win_loss": 3.0,
     }
 
     # Reward groups for display now, and for multi-value-head critic later.
@@ -36,8 +36,8 @@ class GameConfig:
     # "<reward_name>_weight" 加权奖励项。
     REWARD_HEAD_GROUPS = {
         "farm": ("money", "exp", "last_hit"),
-        "kda": ("death", "kill"),
-        "damage": ("hp_point",),
+        "kda": ("death", "kill", "win_loss"),
+        "damage": ("hp_point", "hurt_to_hero"),
         "push": ("tower_hp_point",),
         "state": ("ep_rate", "forward"),
     }
@@ -49,8 +49,8 @@ class GameConfig:
     REWARD_HEAD_WEIGHTS = {
         "farm": 1.0,
         "kda": 1.0,
-        "damage": 1.0,
-        "push": 1.0,
+        "damage": 1.1,
+        "push": 1.2,
         "state": 1.0,
     }
 
@@ -61,8 +61,8 @@ class GameConfig:
     VALUE_LOSS_HEAD_WEIGHTS = {
         "farm": 1.0,
         "kda": 1.0,
-        "damage": 1.0,
-        "push": 1.0,
+        "damage": 1.2,
+        "push": 1.3,
         "state": 1.0,
     }
 

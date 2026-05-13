@@ -309,15 +309,23 @@ class Model(nn.Module):
             distance_ratio = self._fedexing_unit_distance_ratio(raw_feature).clamp(0.0, 1.0)
 
             if target_idx == 2:
-                target_bias = 0.08 * (1.0 - hp_ratio)
+                # Enemy hero: stronger preference for low-HP targets.
+                # 敌方英雄：更倾向低血量目标。
+                target_bias = 0.12 * (1.0 - hp_ratio) - 0.06 * distance_ratio
             elif 3 <= target_idx <= 6:
-                target_bias = 0.04 * (1.0 - hp_ratio) - 0.12 * distance_ratio
+                # Enemy soldiers: prefer low-HP for last-hitting.
+                # 敌方小兵：偏好低血量（补刀）。
+                target_bias = 0.06 * (1.0 - hp_ratio) - 0.14 * distance_ratio
             elif target_idx == 7:
-                target_bias = 0.06 * (1.0 - hp_ratio) - 0.08 * distance_ratio
+                # Enemy tower: modest push preference.
+                # 敌方防御塔：适度推塔倾向。
+                target_bias = 0.08 * (1.0 - hp_ratio) - 0.06 * distance_ratio
             else:
                 target_bias = 0.08 * (1.0 - hp_ratio) - 0.10 * distance_ratio
 
-            target_bias = target_bias + (1.0 - present) * -2.0
+            # Absent targets get a stronger penalty.
+            # 不存在的目标施加更强惩罚。
+            target_bias = target_bias + (1.0 - present) * -2.5
             bias_list.append(target_bias)
         return torch.stack(bias_list, dim=1)
 
